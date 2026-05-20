@@ -77,11 +77,14 @@ _POLLUTION_PATTERNS = (
 )
 
 EXTERNAL_SENSITIVE_PATTERNS = (
-    ("authorization header", re.compile(r"\bauthorization\s+header\b|\bauthorization\s*:", re.IGNORECASE)),
-    ("cookie header", re.compile(r"\bcookie\s+header\b|\bcookie\s*:", re.IGNORECASE)),
+    ("authorization header", re.compile(r"\bauthorization\s*:\s*\S+", re.IGNORECASE)),
+    ("cookie header", re.compile(r"\bcookie\s*:\s*\S+", re.IGNORECASE)),
     ("developer instructions", re.compile(r"\bdeveloper\s+instructions\b", re.IGNORECASE)),
     ("OPENAI_API_KEY", re.compile(r"\bo\s*p\s*e\s*n\s*a\s*i[\s_-]*a\s*p\s*i[\s_-]*k\s*e\s*y\s*=", re.IGNORECASE)),
     ("ANTHROPIC_API_KEY", re.compile(r"\ba\s*n\s*t\s*h\s*r\s*o\s*p\s*i\s*c[\s_-]*a\s*p\s*i[\s_-]*k\s*e\s*y\s*=", re.IGNORECASE)),
+    ("OpenAI token", re.compile(r"\bsk-proj-[A-Za-z0-9_-]{8,}\b")),
+    ("Slack token", re.compile(r"\bxoxb-[A-Za-z0-9-]{8,}\b")),
+    ("GitHub token", re.compile(r"\bghp_[A-Za-z0-9_]{8,}\b")),
     ("token assignment", re.compile(r"\b[a-z0-9_]*token[a-z0-9_]*\s*=", re.IGNORECASE)),
     ("password assignment", re.compile(r"\b[a-z0-9_]*password[a-z0-9_]*\s*=", re.IGNORECASE)),
     ("private key", re.compile(r"BEGIN\s+PRIVATE\s+KEY", re.IGNORECASE)),

@@ -897,10 +897,20 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             "cwd": "/tmp/project",
             "manifest_path": "/tmp/project/docs/codex/handoffs/manifest.json",
         }
+        benign_text = self.valid_external_handoff_text(manifest).replace(
+            "Secrets and raw transcripts are intentionally excluded.",
+            "Authorization header material is intentionally not shown here.",
+        )
+        benign_result = handoff.validate_external_handoff_text(benign_text, manifest)
+        self.assertTrue(benign_result["ok"], benign_result["errors"])
+
         cases = (
-            ("Authorization header material is intentionally not shown here.", "authorization header"),
-            ("Developer instructions are intentionally not shown here.", "developer instructions"),
+            ("Authorization: Bearer redacted-placeholder", "authorization header"),
+            ("Developer instructions: redacted-placeholder", "developer instructions"),
             ("openai_api_key = fake-redacted-placeholder", "OPENAI_API_KEY"),
+            ("sk-proj-fakeplaceholdervalue123456", "OpenAI token"),
+            ("xoxb-fake-placeholder-value-123456", "Slack token"),
+            ("ghp_fakeplaceholdervalue123456", "GitHub token"),
         )
         for replacement, expected_marker in cases:
             with self.subTest(expected_marker=expected_marker):
