@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from codex_thread_handoff import read_json, validate_handoff_text, verify_manifest
+from codex_thread_handoff import read_json, validate_bundle
 
 
 DEFAULT_ROOT = "docs/codex/handoffs"
@@ -67,13 +67,10 @@ def bundle_records(root, session_index):
             )
             continue
         title = manifest.get("thread_name") or titles.get(manifest.get("thread_id")) or "<untitled>"
-        result = verify_manifest(manifest)
-        if result["ok"]:
-            try:
-                handoff_text = Path(manifest["handoff_path"]).read_text(encoding="utf-8")
-                result = validate_handoff_text(handoff_text, manifest)
-            except Exception as exc:
-                result = {"ok": False, "errors": [str(exc)]}
+        try:
+            result = validate_bundle(manifest)
+        except Exception as exc:
+            result = {"ok": False, "errors": [str(exc)]}
         records.append(
             {
                 "short_id": short_id_for(manifest_path, manifest),
@@ -130,6 +127,8 @@ def import_record(record):
     print(f"source_cwd: {manifest['cwd']}")
     print(f"read_handoff: {manifest['handoff_path']}")
     print(f"facts_for_evidence: {manifest['facts_path']}")
+    if manifest.get("external_handoff_path"):
+        print(f"external_handoff: {manifest['external_handoff_path']}")
     print("Warning: Do not read source-facts.json in full; use rg/jq/sed to inspect only relevant entries.")
     return 0
 

@@ -124,6 +124,17 @@ Read this portable handoff, identify risks or missing steps, and ask for exact f
         handoff.write_json(manifest_path, manifest)
         return manifest
 
+    def write_invalid_external_handoff(self, manifest):
+        external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
+        external_path.write_text(
+            self.valid_external_handoff_text(manifest).replace(
+                "## Recommended Prompt to External AI",
+                "### Recommended Prompt to External AI",
+            ),
+            encoding="utf-8",
+        )
+        return external_path
+
     def test_load_session_reads_utf8_jsonl_and_reports_invalid_line(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             session_path = Path(tmpdir) / "rollout.jsonl"
@@ -778,6 +789,35 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("valid", completed.stdout)
             self.assertIn(manifest["manifest_path"], completed.stdout)
 
+    def test_handoff_list_marks_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-bad99999",
+                "bad99999-1111-2222-3333-444444444444",
+                "Bundle With Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            self.write_invalid_external_handoff(manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "handoff.py"),
+                    "list",
+                    "--root",
+                    str(root),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("bad99999", completed.stdout)
+            self.assertIn("invalid", completed.stdout)
+
     def test_handoff_import_short_id_requires_unique_match(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir) / "handoffs"
@@ -1031,19 +1071,39 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
                 "Bundle With Bad External Handoff",
                 "2026-05-01T12:00:00Z",
             )
-            external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
-            external_path.write_text(
-                self.valid_external_handoff_text(manifest).replace(
-                    "## Recommended Prompt to External AI",
-                    "### Recommended Prompt to External AI",
-                ),
-                encoding="utf-8",
-            )
+            self.write_invalid_external_handoff(manifest)
 
             result = handoff.validate_bundle(manifest)
 
             self.assertFalse(result["ok"])
             self.assertTrue(any("Recommended Prompt to External AI" in error for error in result["errors"]))
+
+    def test_validate_cli_rejects_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-cli99999",
+                "cli99999-1111-2222-3333-444444444444",
+                "CLI Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            self.write_invalid_external_handoff(manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "validate_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("Recommended Prompt to External AI", completed.stderr)
 
 
 if __name__ == "__main__":

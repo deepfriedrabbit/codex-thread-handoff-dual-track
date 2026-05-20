@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from codex_thread_handoff import read_json, validate_handoff_text, verify_manifest
+from codex_thread_handoff import read_json, validate_bundle
 
 
 def parse_args():
@@ -21,21 +21,15 @@ def main():
     args = parse_args()
     try:
         manifest = read_json(args.manifest)
-        result = verify_manifest(
-            manifest,
-            expect_thread_id=args.expect_thread_id,
-            expect_cwd=args.expect_cwd,
-        )
+        result = validate_bundle(manifest)
+        if args.expect_thread_id is not None and manifest.get("thread_id") != args.expect_thread_id:
+            result["ok"] = False
+            result.setdefault("errors", []).append("thread_id mismatch")
+        if args.expect_cwd is not None and manifest.get("cwd") != args.expect_cwd:
+            result["ok"] = False
+            result.setdefault("errors", []).append("cwd mismatch")
         if not result["ok"]:
             for error in result["errors"]:
-                print(f"ERROR: {error}", file=sys.stderr)
-            return 1
-
-        with open(manifest["handoff_path"], "r", encoding="utf-8") as handle:
-            handoff_text = handle.read()
-        handoff_result = validate_handoff_text(handoff_text, manifest)
-        if not handoff_result["ok"]:
-            for error in handoff_result["errors"]:
                 print(f"ERROR: {error}", file=sys.stderr)
             return 1
     except Exception as exc:
@@ -47,6 +41,8 @@ def main():
     print(f"source_cwd: {manifest['cwd']}")
     print(f"read_handoff: {manifest['handoff_path']}")
     print(f"facts_for_evidence: {manifest['facts_path']}")
+    if manifest.get("external_handoff_path"):
+        print(f"external_handoff: {manifest['external_handoff_path']}")
     print("Warning: Do not read source-facts.json in full; use rg/jq/sed to inspect only relevant entries.")
     return 0
 
