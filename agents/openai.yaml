@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Thread Handoff"
+  short_description: "Export and import exact Codex thread handoffs"
+  default_prompt: "Use $codex-thread-handoff to export or import a Codex handoff. For import, provide the exact manifest.json path; do not choose by title or date."

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Export a Codex session into a compact handoff bundle."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from codex_thread_handoff import (
+    REQUIRED_HANDOFF_HEADINGS,
+    build_facts,
+    build_manifest,
+    load_session,
+    utc_now_iso,
+    write_json,
+)
+
+
+def handoff_template(manifest):
+    manifest_path = manifest["manifest_path"]
+    sections = {
+        "Source Identity": (
+            f"source_thread_id: {manifest['thread_id']}\n"
+            f"cwd: {manifest['cwd']}\n"
+            f"source_session_path: {manifest['source_session_path']}\n"
+            f"exported_at: {manifest['exported_at']}\n"
+        ),
+        "Current Goal": "TODO\n",
+        "User Constraints": "TODO\n",
+        "Decisions": "TODO\n",
+        "Completed Work": "TODO\n",
+        "Changed Files": "TODO\n",
+        "Verification": "TODO\n",
+        "Open Issues": "TODO\n",
+        "Next Actions": "TODO\n",
+        "Do Not Repeat": "TODO\n",
+        "Import Command": (
+            'SKILL_DIR="${CODEX_HOME:-$HOME/.codex}/skills/codex-thread-handoff"\n'
+            f'python3 "$SKILL_DIR/scripts/import_thread_handoff.py" --manifest {manifest_path}\n'
+        ),
+    }
+    return "\n".join(f"## {heading}\n{sections[heading]}" for heading in REQUIRED_HANDOFF_HEADINGS)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--session-path", required=True, help="Codex session JSONL path")
+    parser.add_argument("--out-root", default="docs/codex/handoffs", help="Handoff output root")
+    parser.add_argument("--thread-name", default="", help="Optional thread display name")
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    session_path = Path(args.session_path)
+    events = load_session(session_path)
+    exported_at = utc_now_iso()
+    manifest = build_manifest(session_path, events, args.thread_name, exported_at)
+
+    date_part = exported_at[:10]
+    thread_short = manifest["thread_id"][:8]
+    out_dir = Path(args.out_root) / f"{date_part}-{thread_short}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    manifest_path = (out_dir / "manifest.json").resolve()
+    facts_path = (out_dir / "source-facts.json").resolve()
+    handoff_path = (out_dir / "codex-handoff.md").resolve()
+
+    manifest["manifest_path"] = str(manifest_path)
+    manifest["facts_path"] = str(facts_path)
+    manifest["handoff_path"] = str(handoff_path)
+
+    write_json(facts_path, build_facts(events))
+    write_json(manifest_path, manifest)
+
+    if not handoff_path.exists():
+        handoff_path.write_text(handoff_template(manifest), encoding="utf-8")
+
+    print(f"manifest: {manifest_path}")
+    print(f"facts: {facts_path}")
+    print(f"handoff: {handoff_path}")
+    print("Next: fill codex-handoff.md, then run validate_handoff.py with the manifest path.")
+
+
+if __name__ == "__main__":
+    main()
