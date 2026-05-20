@@ -881,21 +881,41 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
         self.assertFalse(invalid["ok"])
         self.assertIn("Missing external heading: Suggested Capabilities", invalid["errors"])
 
+        for bad_focus in ("", "Write the next session focus here."):
+            with self.subTest(next_focus=bad_focus):
+                focus_result = handoff.validate_external_handoff_text(
+                    self.valid_external_handoff_text(manifest, next_focus=bad_focus),
+                    manifest,
+                )
+
+                self.assertFalse(focus_result["ok"])
+                self.assertTrue(any("Next Session Focus" in error for error in focus_result["errors"]))
+
     def test_validate_external_handoff_rejects_sensitive_markers(self):
         manifest = {
             "thread_id": "thread-123",
             "cwd": "/tmp/project",
             "manifest_path": "/tmp/project/docs/codex/handoffs/manifest.json",
         }
-        text = self.valid_external_handoff_text(manifest).replace(
-            "Secrets and raw transcripts are intentionally excluded.",
-            "Authorization header material is intentionally not shown here.",
+        cases = (
+            ("Authorization header material is intentionally not shown here.", "authorization header"),
+            ("Developer instructions are intentionally not shown here.", "developer instructions"),
+            ("openai_api_key = fake-redacted-placeholder", "OPENAI_API_KEY"),
         )
+        for replacement, expected_marker in cases:
+            with self.subTest(expected_marker=expected_marker):
+                text = self.valid_external_handoff_text(manifest).replace(
+                    "Secrets and raw transcripts are intentionally excluded.",
+                    replacement,
+                )
 
-        result = handoff.validate_external_handoff_text(text, manifest)
+                result = handoff.validate_external_handoff_text(text, manifest)
 
-        self.assertFalse(result["ok"])
-        self.assertTrue(any("authorization header" in error.lower() for error in result["errors"]))
+                self.assertFalse(result["ok"])
+                self.assertTrue(
+                    any(expected_marker.lower() in error.lower() for error in result["errors"]),
+                    result["errors"],
+                )
 
     def test_export_cli_external_flag_creates_external_handoff(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -933,7 +953,16 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             external_paths = list(out_root.glob("*/external-handoff.md"))
             self.assertEqual(len(external_paths), 1)
             external_path = external_paths[0]
-            self.assertIn("Review external AI risks.", external_path.read_text(encoding="utf-8"))
+            external_text = external_path.read_text(encoding="utf-8")
+            manifest = json.loads((external_path.parent / "manifest.json").read_text(encoding="utf-8"))
+            validation = handoff.validate_external_handoff_text(external_text, manifest)
+
+            self.assertIn("Review external AI risks.", external_text)
+            self.assertIn("## Purpose for External AI", external_text)
+            self.assertIn("## What You Cannot Access", external_text)
+            self.assertIn("## Suggested Capabilities", external_text)
+            self.assertIn("## Recommended Prompt to External AI", external_text)
+            self.assertTrue(validation["ok"], validation["errors"])
 
     def test_export_cli_without_external_flag_keeps_old_bundle_shape(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -981,6 +1010,30 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             result = handoff.validate_bundle(manifest)
 
             self.assertTrue(result["ok"], result["errors"])
+
+    def test_validate_bundle_rejects_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-bad99999",
+                "bad99999-1111-2222-3333-444444444444",
+                "Bundle With Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
+            external_path.write_text(
+                self.valid_external_handoff_text(manifest).replace(
+                    "## Recommended Prompt to External AI",
+                    "### Recommended Prompt to External AI",
+                ),
+                encoding="utf-8",
+            )
+
+            result = handoff.validate_bundle(manifest)
+
+            self.assertFalse(result["ok"])
+            self.assertTrue(any("Recommended Prompt to External AI" in error for error in result["errors"]))
 
 
 if __name__ == "__main__":
