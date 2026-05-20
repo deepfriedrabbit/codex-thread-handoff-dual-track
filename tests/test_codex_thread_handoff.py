@@ -759,6 +759,64 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("Do not read source-facts.json in full", completed.stdout)
             self.assertIn("rg/jq/sed", completed.stdout)
 
+    def test_import_cli_preserves_expect_thread_id_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-expect12",
+                "expect12-1111-2222-3333-444444444444",
+                "Expected Thread",
+                "2026-05-01T12:00:00Z",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "import_thread_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                    "--expect-thread-id",
+                    "wrong-thread",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("thread_id mismatch", completed.stderr)
+
+    def test_import_cli_prints_external_handoff_path_when_present(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-extprint",
+                "extprint-1111-2222-3333-444444444444",
+                "External Print",
+                "2026-05-01T12:00:00Z",
+            )
+            external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
+            external_path.write_text(self.valid_external_handoff_text(manifest), encoding="utf-8")
+            manifest["external_handoff_path"] = str(external_path)
+            handoff.write_json(manifest["manifest_path"], manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "import_thread_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn(f"external_handoff: {external_path}", completed.stdout)
+
     def test_handoff_list_prints_short_id_title_status_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir) / "handoffs"
