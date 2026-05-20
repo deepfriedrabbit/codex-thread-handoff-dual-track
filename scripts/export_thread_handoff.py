@@ -57,20 +57,19 @@ def external_handoff_template(manifest, next_focus):
             "Do not assume access to local files, local scripts, Codex tools, or the original transcript. "
             "Ask the user to upload or paste specific artifacts when needed.\n"
         ),
-        "Current Goal": "Summarize the current task goal from the Codex handoff before giving recommendations.\n",
+        "Current Goal": "TODO: replace this placeholder with the current task goal for the external AI.\n",
         "Next Session Focus": f"{focus}\n",
         "Repo / Artifact Map": (
-            "Use artifact paths as user-local references only. Do not infer file contents from paths alone.\n"
+            "TODO: replace this placeholder with user-local artifact paths or URLs that the external AI may request from the user.\n"
         ),
-        "Key Decisions": "Preserve manifest-based Codex import and treat this external handoff as portable review context.\n",
-        "Completed Work": "The Codex-native handoff bundle has been exported from the source thread.\n",
-        "Open Issues": "External review still needs the user to provide any exact files or logs requested by the receiving AI.\n",
-        "Verification Evidence": "Trust only evidence explicitly listed in this document or artifacts provided by the user.\n",
+        "Key Decisions": "TODO: write key decisions already made in the source thread.\n",
+        "Completed Work": "TODO: write completed work that the external AI can treat as current state.\n",
+        "Open Issues": "TODO: write open issues, blockers, and unanswered questions.\n",
+        "Verification Evidence": "TODO: write verified commands, test results, file paths, or artifact hashes.\n",
         "Suggested Capabilities": "Use repository inspection, test-first planning, log forensics, and security-conscious review.\n",
         "Sensitive Data Redaction Notes": "Secrets, full transcripts, and private operational prompts are intentionally excluded.\n",
         "Recommended Prompt to External AI": (
-            "Read this portable handoff. Identify risks, missing steps, and assumptions. "
-            "Ask for exact file contents before making file-specific claims.\n"
+            "TODO: write recommended prompt text for the outside AI, including the exact review or continuation task.\n"
         ),
     }
     return "\n".join(f"## {heading}\n{sections[heading]}" for heading in EXTERNAL_HANDOFF_HEADINGS)

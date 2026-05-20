@@ -21,6 +21,7 @@ Use this skill when a long Codex thread should be continued in a fresh thread wi
 - Use `--external` only when the user asks to hand the thread to an outside AI tool or review session.
 - External handoffs must not assume the receiving AI can access local files, local scripts, Codex tools, or the original transcript.
 - Reference existing artifacts by path, URL, hash, or short summary instead of duplicating long content.
+- Generated `external-handoff.md` is a template; fill its semantic sections before treating it as valid.
 
 ## Export From Old Thread
 
@@ -50,7 +51,8 @@ python3 "$SKILL_DIR/scripts/export_thread_handoff.py" \
 ```
 
 3. Fill `codex-handoff.md` in the old thread using current working context and `source-facts.json`.
-4. Run:
+4. If `external-handoff.md` exists, fill its semantic sections for the outside AI audience.
+5. Run:
 
 ```bash
 python3 "$SKILL_DIR/scripts/validate_handoff.py" \

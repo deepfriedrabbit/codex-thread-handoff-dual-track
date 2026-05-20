@@ -1004,8 +1004,12 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
 
         cases = (
             ("Authorization: Bearer redacted-placeholder", "authorization header"),
+            ("Cookie=redacted-placeholder", "cookie assignment"),
             ("Developer instructions: redacted-placeholder", "developer instructions"),
             ("openai_api_key = fake-redacted-placeholder", "OPENAI_API_KEY"),
+            ("api_key = fake-redacted-placeholder", "API key assignment"),
+            ("client_secret = fake-redacted-placeholder", "client secret assignment"),
+            ("AWS_SECRET_ACCESS_KEY=fake-redacted-placeholder", "AWS secret access key"),
             ("sk-proj-fakeplaceholdervalue123456", "OpenAI token"),
             ("xoxb-fake-placeholder-value-123456", "Slack token"),
             ("ghp_fakeplaceholdervalue123456", "GitHub token"),
@@ -1070,7 +1074,8 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("## What You Cannot Access", external_text)
             self.assertIn("## Suggested Capabilities", external_text)
             self.assertIn("## Recommended Prompt to External AI", external_text)
-            self.assertTrue(validation["ok"], validation["errors"])
+            self.assertFalse(validation["ok"])
+            self.assertTrue(any("Current Goal" in error for error in validation["errors"]), validation["errors"])
 
     def test_export_cli_without_external_flag_keeps_old_bundle_shape(self):
         with tempfile.TemporaryDirectory() as tmpdir:
