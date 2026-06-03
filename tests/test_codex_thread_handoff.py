@@ -56,6 +56,48 @@ SKILL_DIR="${{CODEX_HOME:-$HOME/.codex}}/skills/codex-thread-handoff"
 python3 "$SKILL_DIR/scripts/import_thread_handoff.py" --manifest {manifest_path}
 """
 
+    def valid_external_handoff_text(self, manifest, next_focus="Review the repair plan."):
+        manifest_path = manifest.get("manifest_path", "manifest.json")
+        return f"""## Purpose for External AI
+Continue from a portable handoff derived from a verified Codex thread bundle.
+
+## What You Can Trust
+The source thread id is {manifest["thread_id"]}. The bundle manifest path for the user is {manifest_path}.
+
+## What You Cannot Access
+Do not assume access to local files, local scripts, or the original transcript.
+
+## Current Goal
+Continue the current implementation from the portable handoff.
+
+## Next Session Focus
+{next_focus}
+
+## Repo / Artifact Map
+Ask the user for specific file contents before reasoning about unavailable files.
+
+## Key Decisions
+Use a dual-track handoff and preserve manifest-based Codex import.
+
+## Completed Work
+The Codex-native bundle contract already exists and remains authoritative.
+
+## Open Issues
+External AI output must not assume local filesystem access.
+
+## Verification Evidence
+The Codex-native validator must pass before this external handoff is trusted.
+
+## Suggested Capabilities
+Use repository inspection, test-first planning, and security-conscious review.
+
+## Sensitive Data Redaction Notes
+Secrets and raw transcripts are intentionally excluded.
+
+## Recommended Prompt to External AI
+Read this portable handoff, identify risks or missing steps, and ask for exact files when needed.
+"""
+
     def write_valid_bundle(self, root, bundle_name, thread_id, thread_name, exported_at):
         bundle = root / bundle_name
         bundle.mkdir(parents=True)
@@ -81,6 +123,17 @@ python3 "$SKILL_DIR/scripts/import_thread_handoff.py" --manifest {manifest_path}
         handoff_path.write_text(self.valid_handoff_text(manifest), encoding="utf-8")
         handoff.write_json(manifest_path, manifest)
         return manifest
+
+    def write_invalid_external_handoff(self, manifest):
+        external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
+        external_path.write_text(
+            self.valid_external_handoff_text(manifest).replace(
+                "## Recommended Prompt to External AI",
+                "### Recommended Prompt to External AI",
+            ),
+            encoding="utf-8",
+        )
+        return external_path
 
     def test_load_session_reads_utf8_jsonl_and_reports_invalid_line(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -706,6 +759,64 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("Do not read source-facts.json in full", completed.stdout)
             self.assertIn("rg/jq/sed", completed.stdout)
 
+    def test_import_cli_preserves_expect_thread_id_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-expect12",
+                "expect12-1111-2222-3333-444444444444",
+                "Expected Thread",
+                "2026-05-01T12:00:00Z",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "import_thread_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                    "--expect-thread-id",
+                    "wrong-thread",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("thread_id mismatch", completed.stderr)
+
+    def test_import_cli_prints_external_handoff_path_when_present(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-extprint",
+                "extprint-1111-2222-3333-444444444444",
+                "External Print",
+                "2026-05-01T12:00:00Z",
+            )
+            external_path = Path(manifest["manifest_path"]).parent / "external-handoff.md"
+            external_path.write_text(self.valid_external_handoff_text(manifest), encoding="utf-8")
+            manifest["external_handoff_path"] = str(external_path)
+            handoff.write_json(manifest["manifest_path"], manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "import_thread_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn(f"external_handoff: {external_path}", completed.stdout)
+
     def test_handoff_list_prints_short_id_title_status_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir) / "handoffs"
@@ -735,6 +846,35 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("Useful Chat Title", completed.stdout)
             self.assertIn("valid", completed.stdout)
             self.assertIn(manifest["manifest_path"], completed.stdout)
+
+    def test_handoff_list_marks_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-bad99999",
+                "bad99999-1111-2222-3333-444444444444",
+                "Bundle With Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            self.write_invalid_external_handoff(manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "handoff.py"),
+                    "list",
+                    "--root",
+                    str(root),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("bad99999", completed.stdout)
+            self.assertIn("invalid", completed.stdout)
 
     def test_handoff_import_short_id_requires_unique_match(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -822,6 +962,211 @@ python3 scripts/import_thread_handoff.py --manifest manifest.json
             self.assertIn("bbb22222", completed.stdout)
             self.assertIn("Newest Chat", completed.stdout)
             self.assertIn("Handoff bundle is verified and valid", completed.stdout)
+
+    def test_validate_external_handoff_requires_sections_and_focus(self):
+        manifest = {
+            "thread_id": "thread-123",
+            "cwd": "/tmp/project",
+            "manifest_path": "/tmp/project/docs/codex/handoffs/manifest.json",
+        }
+        valid = handoff.validate_external_handoff_text(self.valid_external_handoff_text(manifest), manifest)
+        invalid = handoff.validate_external_handoff_text(
+            self.valid_external_handoff_text(manifest).replace("## Suggested Capabilities", "### Suggested Capabilities"),
+            manifest,
+        )
+
+        self.assertTrue(valid["ok"], valid["errors"])
+        self.assertFalse(invalid["ok"])
+        self.assertIn("Missing external heading: Suggested Capabilities", invalid["errors"])
+
+        for bad_focus in ("", "Write the next session focus here."):
+            with self.subTest(next_focus=bad_focus):
+                focus_result = handoff.validate_external_handoff_text(
+                    self.valid_external_handoff_text(manifest, next_focus=bad_focus),
+                    manifest,
+                )
+
+                self.assertFalse(focus_result["ok"])
+                self.assertTrue(any("Next Session Focus" in error for error in focus_result["errors"]))
+
+    def test_validate_external_handoff_rejects_sensitive_markers(self):
+        manifest = {
+            "thread_id": "thread-123",
+            "cwd": "/tmp/project",
+            "manifest_path": "/tmp/project/docs/codex/handoffs/manifest.json",
+        }
+        benign_text = self.valid_external_handoff_text(manifest).replace(
+            "Secrets and raw transcripts are intentionally excluded.",
+            "Authorization header material is intentionally not shown here.",
+        )
+        benign_result = handoff.validate_external_handoff_text(benign_text, manifest)
+        self.assertTrue(benign_result["ok"], benign_result["errors"])
+
+        cases = (
+            ("Authorization: Bearer redacted-placeholder", "authorization header"),
+            ("Cookie=redacted-placeholder", "cookie assignment"),
+            ("Developer instructions: redacted-placeholder", "developer instructions"),
+            ("openai_api_key = fake-redacted-placeholder", "OPENAI_API_KEY"),
+            ("api_key = fake-redacted-placeholder", "API key assignment"),
+            ("client_secret = fake-redacted-placeholder", "client secret assignment"),
+            ("AWS_SECRET_ACCESS_KEY=fake-redacted-placeholder", "AWS secret access key"),
+            ("sk-proj-fakeplaceholdervalue123456", "OpenAI token"),
+            ("xoxb-fake-placeholder-value-123456", "Slack token"),
+            ("ghp_fakeplaceholdervalue123456", "GitHub token"),
+        )
+        for replacement, expected_marker in cases:
+            with self.subTest(expected_marker=expected_marker):
+                text = self.valid_external_handoff_text(manifest).replace(
+                    "Secrets and raw transcripts are intentionally excluded.",
+                    replacement,
+                )
+
+                result = handoff.validate_external_handoff_text(text, manifest)
+
+                self.assertFalse(result["ok"])
+                self.assertTrue(
+                    any(expected_marker.lower() in error.lower() for error in result["errors"]),
+                    result["errors"],
+                )
+
+    def test_export_cli_external_flag_creates_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            session_path = tmp / "rollout.jsonl"
+            out_root = tmp / "handoffs"
+            self.write_jsonl(
+                session_path,
+                [
+                    {
+                        "type": "session_meta",
+                        "payload": {"id": "thread-12345678", "cwd": "/tmp/project"},
+                    }
+                ],
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "export_thread_handoff.py"),
+                    "--session-path",
+                    str(session_path),
+                    "--out-root",
+                    str(out_root),
+                    "--external",
+                    "--next-focus",
+                    "Review external AI risks.",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            external_paths = list(out_root.glob("*/external-handoff.md"))
+            self.assertEqual(len(external_paths), 1)
+            external_path = external_paths[0]
+            external_text = external_path.read_text(encoding="utf-8")
+            manifest = json.loads((external_path.parent / "manifest.json").read_text(encoding="utf-8"))
+            validation = handoff.validate_external_handoff_text(external_text, manifest)
+
+            self.assertIn("Review external AI risks.", external_text)
+            self.assertIn("## Purpose for External AI", external_text)
+            self.assertIn("## What You Cannot Access", external_text)
+            self.assertIn("## Suggested Capabilities", external_text)
+            self.assertIn("## Recommended Prompt to External AI", external_text)
+            self.assertFalse(validation["ok"])
+            self.assertTrue(any("Current Goal" in error for error in validation["errors"]), validation["errors"])
+
+    def test_export_cli_without_external_flag_keeps_old_bundle_shape(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            session_path = tmp / "rollout.jsonl"
+            out_root = tmp / "handoffs"
+            self.write_jsonl(
+                session_path,
+                [
+                    {
+                        "type": "session_meta",
+                        "payload": {"id": "thread-abcdefgh", "cwd": "/tmp/project"},
+                    }
+                ],
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "export_thread_handoff.py"),
+                    "--session-path",
+                    str(session_path),
+                    "--out-root",
+                    str(out_root),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(list(out_root.glob("*/external-handoff.md")), [])
+
+    def test_validate_bundle_accepts_missing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-abc12345",
+                "abc12345-1111-2222-3333-444444444444",
+                "Existing Bundle",
+                "2026-05-01T12:00:00Z",
+            )
+
+            result = handoff.validate_bundle(manifest)
+
+            self.assertTrue(result["ok"], result["errors"])
+
+    def test_validate_bundle_rejects_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-bad99999",
+                "bad99999-1111-2222-3333-444444444444",
+                "Bundle With Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            self.write_invalid_external_handoff(manifest)
+
+            result = handoff.validate_bundle(manifest)
+
+            self.assertFalse(result["ok"])
+            self.assertTrue(any("Recommended Prompt to External AI" in error for error in result["errors"]))
+
+    def test_validate_cli_rejects_invalid_existing_external_handoff(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "handoffs"
+            manifest = self.write_valid_bundle(
+                root,
+                "2026-05-01-cli99999",
+                "cli99999-1111-2222-3333-444444444444",
+                "CLI Bad External Handoff",
+                "2026-05-01T12:00:00Z",
+            )
+            self.write_invalid_external_handoff(manifest)
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILL_DIR / "scripts" / "validate_handoff.py"),
+                    "--manifest",
+                    manifest["manifest_path"],
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("Recommended Prompt to External AI", completed.stderr)
 
 
 if __name__ == "__main__":

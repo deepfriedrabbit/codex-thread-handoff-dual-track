@@ -25,6 +25,35 @@ REQUIRED_HANDOFF_HEADINGS = (
     "Import Command",
 )
 
+EXTERNAL_HANDOFF_HEADINGS = (
+    "Purpose for External AI",
+    "What You Can Trust",
+    "What You Cannot Access",
+    "Current Goal",
+    "Next Session Focus",
+    "Repo / Artifact Map",
+    "Key Decisions",
+    "Completed Work",
+    "Open Issues",
+    "Verification Evidence",
+    "Suggested Capabilities",
+    "Sensitive Data Redaction Notes",
+    "Recommended Prompt to External AI",
+)
+
+CORE_EXTERNAL_HEADINGS = (
+    "Purpose for External AI",
+    "What You Can Trust",
+    "What You Cannot Access",
+    "Current Goal",
+    "Next Session Focus",
+    "Key Decisions",
+    "Completed Work",
+    "Open Issues",
+    "Verification Evidence",
+    "Recommended Prompt to External AI",
+)
+
 MAX_HANDOFF_CHARS = 12000
 
 POLLUTION_MARKERS = (
@@ -47,6 +76,24 @@ _POLLUTION_PATTERNS = (
     ("ANTHROPIC_API_KEY", re.compile(r"\bANTHROPIC_API_KEY\s*=", re.IGNORECASE)),
 )
 
+EXTERNAL_SENSITIVE_PATTERNS = (
+    ("authorization header", re.compile(r"\bauthorization\s*:\s*\S+", re.IGNORECASE)),
+    ("cookie header", re.compile(r"\bcookie\s*:\s*\S+", re.IGNORECASE)),
+    ("cookie assignment", re.compile(r"\bcookie\s*=\s*\S+", re.IGNORECASE)),
+    ("developer instructions", re.compile(r"\bdeveloper\s+instructions\b", re.IGNORECASE)),
+    ("OPENAI_API_KEY", re.compile(r"\bo\s*p\s*e\s*n\s*a\s*i[\s_-]*a\s*p\s*i[\s_-]*k\s*e\s*y\s*=", re.IGNORECASE)),
+    ("ANTHROPIC_API_KEY", re.compile(r"\ba\s*n\s*t\s*h\s*r\s*o\s*p\s*i\s*c[\s_-]*a\s*p\s*i[\s_-]*k\s*e\s*y\s*=", re.IGNORECASE)),
+    ("API key assignment", re.compile(r"\b[a-z0-9_]*api[\s_-]*key[a-z0-9_]*\s*=", re.IGNORECASE)),
+    ("client secret assignment", re.compile(r"\b[a-z0-9_]*client[\s_-]*secret[a-z0-9_]*\s*=", re.IGNORECASE)),
+    ("AWS secret access key", re.compile(r"\bAWS_SECRET_ACCESS_KEY\s*=", re.IGNORECASE)),
+    ("OpenAI token", re.compile(r"\bsk-proj-[A-Za-z0-9_-]{8,}\b")),
+    ("Slack token", re.compile(r"\bxoxb-[A-Za-z0-9-]{8,}\b")),
+    ("GitHub token", re.compile(r"\bghp_[A-Za-z0-9_]{8,}\b")),
+    ("token assignment", re.compile(r"\b[a-z0-9_]*token[a-z0-9_]*\s*=", re.IGNORECASE)),
+    ("password assignment", re.compile(r"\b[a-z0-9_]*password[a-z0-9_]*\s*=", re.IGNORECASE)),
+    ("private key", re.compile(r"BEGIN\s+PRIVATE\s+KEY", re.IGNORECASE)),
+)
+
 CORE_CONTENT_HEADINGS = (
     "Current Goal",
     "Decisions",
@@ -62,8 +109,21 @@ TEMPLATE_PLACEHOLDER_PHRASES = (
     "Record decisions",
     "Record completed work",
     "Record commands and results",
+    "Summarize the current task goal",
+    "Replace this placeholder",
+    "Write verified",
+    "Write key",
+    "Write completed",
+    "Write open",
+    "Write recommended",
     "Continue from the first concrete next action",
     "Record failed attempts",
+)
+
+EXTERNAL_TEMPLATE_PLACEHOLDER_PHRASES = TEMPLATE_PLACEHOLDER_PHRASES + (
+    "Write the next session focus here",
+    "Write next session focus here",
+    "Next session focus here",
 )
 
 
@@ -397,6 +457,104 @@ def validate_handoff_text(text, manifest):
         errors.append("Import Command must contain --manifest with the exact manifest_path")
 
     return {"ok": not errors, "errors": errors}
+
+
+def _sensitive_external_errors(text):
+    errors = []
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        for label, pattern in EXTERNAL_SENSITIVE_PATTERNS:
+            if pattern.search(line):
+                errors.append(f"External sensitive marker found on line {line_number}: {label}")
+    return errors
+
+
+def _contains_external_placeholder(section):
+    lowered = section.strip().lower()
+    if not lowered:
+        return False
+    return any(phrase.lower() in lowered for phrase in EXTERNAL_TEMPLATE_PLACEHOLDER_PHRASES)
+
+
+def _placeholder_like_focus(section):
+    focus = section.strip().lower().rstrip(".")
+    return focus in {"tbd", "n/a", "none"} or _contains_external_placeholder(section)
+
+
+def validate_external_handoff_text(text, manifest):
+    errors = []
+    errors.extend(_pollution_errors(text))
+    errors.extend(_sensitive_external_errors(text))
+
+    for heading in EXTERNAL_HANDOFF_HEADINGS:
+        section = _section_text(text, heading)
+        if section is None:
+            errors.append(f"Missing external heading: {heading}")
+            continue
+        if not section.strip():
+            errors.append(f"Empty external section: {heading}")
+
+    for heading in CORE_EXTERNAL_HEADINGS:
+        section = _section_text(text, heading)
+        if section is not None and _contains_external_placeholder(section):
+            errors.append(f"Template placeholder content in external section: {heading}")
+
+    next_focus = _section_text(text, "Next Session Focus")
+    if next_focus is not None:
+        focus = next_focus.strip()
+        if not focus:
+            errors.append("Empty external section: Next Session Focus")
+        elif _placeholder_like_focus(focus):
+            errors.append("Template placeholder content in external section: Next Session Focus")
+
+    expected_thread_id = manifest.get("thread_id")
+    trust_text = _section_text(text, "What You Can Trust") or ""
+    if expected_thread_id and str(expected_thread_id) not in trust_text:
+        errors.append("External handoff must mention the source thread_id in What You Can Trust")
+
+    return {"ok": not errors, "errors": errors}
+
+
+def external_handoff_path(manifest):
+    explicit = manifest.get("external_handoff_path")
+    if explicit:
+        return Path(explicit)
+    manifest_path = manifest.get("manifest_path")
+    if not manifest_path:
+        return None
+    return Path(manifest_path).parent / "external-handoff.md"
+
+
+def validate_bundle(manifest):
+    manifest_result = verify_manifest(manifest)
+    errors = list(manifest_result.get("errors", []))
+    ok = manifest_result["ok"]
+
+    handoff_path_value = manifest.get("handoff_path")
+    handoff_path = Path(handoff_path_value) if handoff_path_value else None
+    if handoff_path and handoff_path.exists():
+        handoff_result = validate_handoff_text(handoff_path.read_text(encoding="utf-8"), manifest)
+        errors.extend(handoff_result.get("errors", []))
+        ok = ok and handoff_result["ok"]
+
+    external_path = external_handoff_path(manifest)
+    explicit_external_path = bool(manifest.get("external_handoff_path"))
+    if external_path and (external_path.exists() or explicit_external_path):
+        manifest_path = Path(manifest.get("manifest_path", "")).resolve()
+        if not external_path.is_absolute():
+            errors.append("external_handoff_path must be absolute when present")
+            ok = False
+        elif external_path.resolve().parent != manifest_path.parent:
+            errors.append("external_handoff_path must be in the same directory as manifest_path")
+            ok = False
+        elif not external_path.exists():
+            errors.append(f"external_handoff_path does not exist: {external_path}")
+            ok = False
+        else:
+            external_result = validate_external_handoff_text(external_path.read_text(encoding="utf-8"), manifest)
+            errors.extend(external_result.get("errors", []))
+            ok = ok and external_result["ok"]
+
+    return {"ok": ok and not errors, "errors": errors}
 
 
 def read_json(path):

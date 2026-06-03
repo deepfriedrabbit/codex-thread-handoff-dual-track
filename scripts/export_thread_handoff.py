@@ -7,6 +7,7 @@ import argparse
 from pathlib import Path
 
 from codex_thread_handoff import (
+    EXTERNAL_HANDOFF_HEADINGS,
     REQUIRED_HANDOFF_HEADINGS,
     build_facts,
     build_manifest,
@@ -42,11 +43,45 @@ def handoff_template(manifest):
     return "\n".join(f"## {heading}\n{sections[heading]}" for heading in REQUIRED_HANDOFF_HEADINGS)
 
 
+def external_handoff_template(manifest, next_focus):
+    focus = next_focus.strip() if next_focus.strip() else "Review the current state and ask the user for exact files before making file-specific claims."
+    manifest_path = manifest["manifest_path"]
+    sections = {
+        "Purpose for External AI": "Continue from a portable handoff derived from a verified Codex thread bundle.\n",
+        "What You Can Trust": (
+            f"source_thread_id: {manifest['thread_id']}\n"
+            f"exported_at: {manifest['exported_at']}\n"
+            f"user_local_manifest_path: {manifest_path}\n"
+        ),
+        "What You Cannot Access": (
+            "Do not assume access to local files, local scripts, Codex tools, or the original transcript. "
+            "Ask the user to upload or paste specific artifacts when needed.\n"
+        ),
+        "Current Goal": "TODO: replace this placeholder with the current task goal for the external AI.\n",
+        "Next Session Focus": f"{focus}\n",
+        "Repo / Artifact Map": (
+            "TODO: replace this placeholder with user-local artifact paths or URLs that the external AI may request from the user.\n"
+        ),
+        "Key Decisions": "TODO: write key decisions already made in the source thread.\n",
+        "Completed Work": "TODO: write completed work that the external AI can treat as current state.\n",
+        "Open Issues": "TODO: write open issues, blockers, and unanswered questions.\n",
+        "Verification Evidence": "TODO: write verified commands, test results, file paths, or artifact hashes.\n",
+        "Suggested Capabilities": "Use repository inspection, test-first planning, log forensics, and security-conscious review.\n",
+        "Sensitive Data Redaction Notes": "Secrets, full transcripts, and private operational prompts are intentionally excluded.\n",
+        "Recommended Prompt to External AI": (
+            "TODO: write recommended prompt text for the outside AI, including the exact review or continuation task.\n"
+        ),
+    }
+    return "\n".join(f"## {heading}\n{sections[heading]}" for heading in EXTERNAL_HANDOFF_HEADINGS)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-path", required=True, help="Codex session JSONL path")
     parser.add_argument("--out-root", default="docs/codex/handoffs", help="Handoff output root")
     parser.add_argument("--thread-name", default="", help="Optional thread display name")
+    parser.add_argument("--external", action="store_true", help="Also create external-handoff.md for outside AI tools")
+    parser.add_argument("--next-focus", default="", help="Focus for the next external or resumed session")
     return parser.parse_args()
 
 
@@ -65,20 +100,27 @@ def main():
     manifest_path = (out_dir / "manifest.json").resolve()
     facts_path = (out_dir / "source-facts.json").resolve()
     handoff_path = (out_dir / "codex-handoff.md").resolve()
+    external_path = (out_dir / "external-handoff.md").resolve()
 
     manifest["manifest_path"] = str(manifest_path)
     manifest["facts_path"] = str(facts_path)
     manifest["handoff_path"] = str(handoff_path)
+    if args.external:
+        manifest["external_handoff_path"] = str(external_path)
 
     write_json(facts_path, build_facts(events))
     write_json(manifest_path, manifest)
 
     if not handoff_path.exists():
         handoff_path.write_text(handoff_template(manifest), encoding="utf-8")
+    if args.external and not external_path.exists():
+        external_path.write_text(external_handoff_template(manifest, args.next_focus), encoding="utf-8")
 
     print(f"manifest: {manifest_path}")
     print(f"facts: {facts_path}")
     print(f"handoff: {handoff_path}")
+    if args.external:
+        print(f"external_handoff: {external_path}")
     print("Next: fill codex-handoff.md, then run validate_handoff.py with the manifest path.")
 
 

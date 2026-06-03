@@ -17,6 +17,11 @@ Use this skill when a long Codex thread should be continued in a fresh thread wi
 - If validation fails, stop and repair the old thread handoff before continuing.
 - Keep `codex-handoff.md` under 12000 characters.
 - Do not read `source-facts.json` in full; use `rg`, `jq`, or `sed` to inspect only relevant entries.
+- External AI handoff is opt-in and writes `external-handoff.md` in the same bundle directory.
+- Use `--external` only when the user asks to hand the thread to an outside AI tool or review session.
+- External handoffs must not assume the receiving AI can access local files, local scripts, Codex tools, or the original transcript.
+- Reference existing artifacts by path, URL, hash, or short summary instead of duplicating long content.
+- Generated `external-handoff.md` is a template; fill its semantic sections before treating it as valid.
 
 ## Export From Old Thread
 
@@ -35,8 +40,19 @@ python3 "$SKILL_DIR/scripts/export_thread_handoff.py" \
   --out-root docs/codex/handoffs
 ```
 
+For external AI handoff, run:
+
+```bash
+python3 "$SKILL_DIR/scripts/export_thread_handoff.py" \
+  --session-path /path/to/rollout.jsonl \
+  --out-root docs/codex/handoffs \
+  --external \
+  --next-focus "Ask an external AI to review the plan and identify missing risks."
+```
+
 3. Fill `codex-handoff.md` in the old thread using current working context and `source-facts.json`.
-4. Run:
+4. If `external-handoff.md` exists, fill its semantic sections for the outside AI audience.
+5. Run:
 
 ```bash
 python3 "$SKILL_DIR/scripts/validate_handoff.py" \
@@ -94,3 +110,21 @@ python3 "$SKILL_DIR/scripts/handoff.py" import 019de138
 - `Next Actions`
 - `Do Not Repeat`
 - `Import Command`
+
+## External Handoff Requirements
+
+`external-handoff.md` is for outside AI tools. It must explain that local absolute paths are user-local references, not accessible files for the receiving AI. It should include:
+
+- `Purpose for External AI`
+- `What You Can Trust`
+- `What You Cannot Access`
+- `Current Goal`
+- `Next Session Focus`
+- `Repo / Artifact Map`
+- `Key Decisions`
+- `Completed Work`
+- `Open Issues`
+- `Verification Evidence`
+- `Suggested Capabilities`
+- `Sensitive Data Redaction Notes`
+- `Recommended Prompt to External AI`
